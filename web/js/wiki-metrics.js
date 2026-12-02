@@ -1,10 +1,51 @@
 'use strict';
 
 const WikiMetrics = (() => {
+  const VIEW_DEFAULTS = Object.freeze({ days: 1, trend: 'all', query: '', view: 'map', article: null });
+  const DAYS = [1, 7, 30];
+  const TRENDS = ['all', 'rising', 'falling', 'zero_baseline'];
+  const LANGUAGE = /^[a-z][a-z0-9-]{0,30}$/;
+
   function windowFor(article, days) { return article.windows?.[String(days)] || null; }
 
+  function readState(search = '') {
+    const params = new URLSearchParams(search);
+    const language = params.get('language') || '';
+    const days = Number(params.get('period'));
+    const trend = params.get('show') || '';
+    const article = (params.get('article') || '').trim().slice(0, 300);
+    return {
+      language: LANGUAGE.test(language) ? language : null,
+      days: DAYS.includes(days) ? days : VIEW_DEFAULTS.days,
+      trend: TRENDS.includes(trend) ? trend : VIEW_DEFAULTS.trend,
+      query: (params.get('q') || '').slice(0, 200),
+      view: params.get('view') === 'list' ? 'list' : VIEW_DEFAULTS.view,
+      article: article || null
+    };
+  }
+
+  function writeState(search = '', state = {}) {
+    const params = new URLSearchParams(search);
+    const next = { ...VIEW_DEFAULTS, ...state };
+    if (next.days === VIEW_DEFAULTS.days) params.delete('period');
+    else params.set('period', String(next.days));
+    if (next.trend === VIEW_DEFAULTS.trend) params.delete('show');
+    else params.set('show', next.trend);
+    if (!next.query) params.delete('q');
+    else params.set('q', String(next.query).slice(0, 200));
+    if (next.view === VIEW_DEFAULTS.view) params.delete('view');
+    else params.set('view', next.view);
+    const article = typeof next.article === 'string' ? next.article.trim().slice(0, 300) : '';
+    if (!article) params.delete('article');
+    else params.set('article', article);
+    // An absent language leaves the current selection untouched.
+    if (state.language) params.set('language', state.language);
+    return params.toString();
+  }
+
   function select(articles, days, search = '', trend = 'all') {
-    const needle = search.toLocaleLowerCase().trim();
+    // Source titles use underscores; labels use spaces. Accept either.
+    const needle = search.toLocaleLowerCase().trim().replace(/_/g, ' ');
     const matches = articles.filter(article => {
       if (needle && !article.label.toLocaleLowerCase().includes(needle)) return false;
       const period = windowFor(article, days);
@@ -39,6 +80,46 @@ const WikiMetrics = (() => {
     if (!Number.isFinite(period.changePct)) return 'Prior comparison unavailable';
     return (period.changePct > 0 ? '+' : '') + new Intl.NumberFormat('en-US', {
       maximumFractionDigits: 1 }).format(period.changePct) + '%';
+  }
+
+  function ellipsize(text, maxWidth, measure) {
+    let value = text;
+    while (value.length && measure(value + '…') > maxWidth) value = value.slice(0, -1);
+    return value ? value + '…' : (measure('…') <= maxWidth ? '…' : '');
+  }
+
+  // Wraps a tile label on word boundaries. The last fitting line gains an
+  // ellipsis when its next word does not fit and words remain. A single word
+  // that is too wide is truncated. `measure` returns the width of a string.
+  function wrapLabel(text, maxWidth, measure, maxLines = 2) {
+    const words = String(text ?? '').trim().split(/\s+/).filter(Boolean);
+    const lines = [];
+    const limit = Math.max(0, Math.floor(maxLines));
+    if (!words.length || !limit || !(maxWidth > 0)) return lines;
+    let index = 0;
+    while (index < words.length && lines.length < limit) {
+      const lastLine = lines.length === limit - 1;
+      let line = words[index];
+      if (measure(line) > maxWidth) {
+        const clipped = ellipsize(line, maxWidth, measure);
+        if (clipped) lines.push(clipped);
+        break;
+      }
+      index += 1;
+      while (index < words.length) {
+        const candidate = line + ' ' + words[index];
+        if (measure(candidate) > maxWidth) break;
+        line = candidate;
+        index += 1;
+      }
+      if (index < words.length && lastLine) {
+        const clipped = ellipsize(line, maxWidth, measure);
+        if (clipped) lines.push(clipped);
+        break;
+      }
+      lines.push(line);
+    }
+    return lines;
   }
 
   function validateManifest(data) {
@@ -96,7 +177,8 @@ const WikiMetrics = (() => {
     }
   }
 
-  return { windowFor, select, color, changeLabel, validateManifest, validateDataset, EditionLoader };
+  return { VIEW_DEFAULTS, readState, writeState, windowFor, select, color, changeLabel,
+    wrapLabel, validateManifest, validateDataset, EditionLoader };
 })();
 if (typeof window !== 'undefined') window.WikiMetrics = WikiMetrics;
 if (typeof module !== 'undefined' && module.exports) module.exports = WikiMetrics;

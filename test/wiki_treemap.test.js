@@ -46,6 +46,22 @@ test('change colors use a fixed scale, including the difference between missing 
   assert.equal(Wiki.changeLabel(article('missing', 50, null).windows['1']), 'Prior comparison unavailable');
 });
 
+function fakeMeasure(text) { return text.length * 10; }
+
+test('treemap labels wrap on words, truncate overflow with an ellipsis and respect maxLines', () => {
+  assert.deepEqual(Wiki.wrapLabel('Alpha Beta Gamma Delta', 60, fakeMeasure, 2), ['Alpha', 'Beta…'],
+    'The last line gains an ellipsis when its next word overflows and words remain');
+  assert.deepEqual(Wiki.wrapLabel('Alpha Beta Gamma Delta', 110, fakeMeasure, 2), ['Alpha Beta', 'Gamma Delta'],
+    'Words wrap to a second line when they fit there');
+  assert.deepEqual(Wiki.wrapLabel('Alpha Beta Gamma', 110, fakeMeasure, 1), ['Alpha Beta…'],
+    'A single-line label truncates the overflowing tail');
+  assert.deepEqual(Wiki.wrapLabel('Supercalifragilistic', 60, fakeMeasure, 2), ['Super…'],
+    'A single word wider than the tile is truncated instead of being dropped');
+  assert.deepEqual(Wiki.wrapLabel('Nvidia', 200, fakeMeasure, 2), ['Nvidia']);
+  assert.deepEqual(Wiki.wrapLabel('', 200, fakeMeasure, 2), []);
+  assert.ok(Wiki.wrapLabel('One Two Three Four Five Six', 60, fakeMeasure, 2).length <= 2);
+});
+
 test('white article labels remain readable across the complete color scale', () => {
   const luminance = color => {
     const channels = color.startsWith('#') ? color.slice(1).match(/../g).map(x => parseInt(x, 16)) :
@@ -67,6 +83,9 @@ test('search, periods, rising and falling filters use the same actual totals', (
   assert.deepEqual(Wiki.select(rows, 1, '', 'rising').items.map(r => r.article.title), ['Alpha', 'New']);
   assert.deepEqual(Wiki.select(rows, 1, '', 'falling').items.map(r => r.article.title), ['Beta']);
   assert.equal(Wiki.select(rows, 1, 'ALP').totalViews, 200);
+  const underscored = { ...article('Film: Part 1', 50), title: 'Film:_Part_1' };
+  assert.equal(Wiki.select([underscored], 1, 'Film:_Part_1').items.length, 1,
+    'Source-title underscores match the spaced label');
   assert.equal(Wiki.select(rows, 7).items.length, 0, 'A missing period is not replaced by another period');
   assert.equal(Wiki.select(rows, 1, '', 'zero_baseline').items[0].weight, 30);
 });

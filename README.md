@@ -42,6 +42,12 @@ No Python runtime dependencies are required. For an isolated environment, use
 | Map / List | Switch between proportional tiles and an accessible article table |
 | Article details | Inspect daily history, exact values and original source links |
 
+The current view is encoded in the URL, so a link can reopen the same edition,
+period, filter, search and article. Supported parameters are `language`,
+`period` (`1`, `7` or `30`), `show` (`all`, `rising`, `falling` or
+`zero_baseline`), `q`, `view` (`map` or `list`) and `article` (the source
+title). Invalid values fall back to defaults.
+
 **Area is linear in recorded pageviews.** Color is percentage change from an
 equally long previous period, on a fixed red–neutral–green scale. Color saturates
 at −100% and +100%; tooltips retain the actual change. Gray means no finite
@@ -141,6 +147,7 @@ Sources: [Analytics API](https://doc.wikimedia.org/generated-data-platform/aqs/a
 pixi run test
 npm ci
 npm test
+npm run check:syntax
 pixi run python scripts/verify_wikipedia.py
 ```
 
@@ -163,9 +170,16 @@ npm run test:browser
 ```
 
 Browser checks exercise all collected editions and periods, exact totals and area
-ratios, search, filters, keyboard interaction, the article inspector, unavailable
-edition handling, mobile layout and light/dark themes. Screenshots go to `logs/`.
-Set `TRENDLAB_PREVIEW_URL` to check another local preview URL.
+ratios, shareable URL state, search, filters, keyboard interaction, the article
+inspector, unavailable edition handling, mobile layout and light/dark themes.
+Screenshots go to `logs/`. Set `TRENDLAB_PREVIEW_URL` to check another local
+preview URL.
+
+To measure canvas hover cost with the maximum 1,000 tiles, keep a preview running
+and run `npm run bench:draw`. It prints the computed-style lookups per draw, the
+median, minimum and maximum draw time, and how many draws a same-tile versus a
+new-tile mouse move causes. Use the same idle machine for a before/after
+comparison.
 
 After collecting the source cache, run the complete local acceptance command:
 

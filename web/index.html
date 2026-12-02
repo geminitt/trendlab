@@ -4,15 +4,25 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f6f7f4" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#101411" media="(prefers-color-scheme: dark)">
   <meta name="description" content="Explore what people are reading on Wikipedia. A treemap of real pageviews and changes across language editions.">
+  <meta property="og:title" content="TrendLab · Wikipedia Attention Map">
+  <meta property="og:description" content="Explore what people are reading on Wikipedia. A treemap of real pageviews and changes across language editions.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://geminitt.github.io/trendlab/">
+  <meta name="twitter:card" content="summary">
+  <link rel="canonical" href="https://geminitt.github.io/trendlab/">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%232f6645'/%3E%3Cpath d='M7 7h8v8H7zM17 7h8v5h-8zM17 14h8v11h-8zM7 17h8v8H7z' fill='%23f6f7f4'/%3E%3C/svg%3E">
   <title>TrendLab · Wikipedia Attention Map</title>
   <link rel="stylesheet" href="css/wiki.css">
 </head>
 <body>
+  <noscript><p class="status">This dashboard needs JavaScript to load and draw the Wikipedia attention map.</p></noscript>
   <main class="page">
     <header class="masthead">
       <div class="eyebrow"><span class="mark" aria-hidden="true">▦</span> TRENDLAB <span class="divider">/</span> WIKIPEDIA ATTENTION</div>
-      <h1>What has the world<br>been reading?</h1>
+      <h1>What has the world been reading?</h1>
       <p class="intro">A map of attention, one article at a time. <strong>Size is pageviews.</strong> Color shows how readership changed from the previous period.</p>
       <p class="byline">Built with Wikimedia data · Inspired by <a href="https://github.com/karpathy/jobs" target="_blank" rel="noopener noreferrer">karpathy/jobs ↗</a></p>
     </header>
@@ -21,7 +31,7 @@
       <label>WIKIPEDIA EDITION<select id="languageSelect" disabled aria-describedby="editionHelp"><option>Loading editions…</option></select></label>
       <fieldset><legend>PERIOD</legend><div class="segments" id="periodControl"><button type="button" data-days="1" aria-pressed="true">1 day</button><button type="button" data-days="7" aria-pressed="false">7 days</button><button type="button" data-days="30" aria-pressed="false">30 days</button></div></fieldset>
       <label>SHOW<select id="trendSelect"><option value="all">All articles</option><option value="rising">Rising</option><option value="falling">Falling</option><option value="zero_baseline">Zero prior views</option></select></label>
-      <label class="search">FIND AN ARTICLE<input id="searchInput" type="search" placeholder="Search titles…" autocomplete="off"></label>
+      <label class="search">FIND AN ARTICLE<input id="searchInput" type="search" placeholder="Search titles…" autocomplete="off" maxlength="200"></label>
     </section>
     <p id="editionHelp" class="edition-help">Each edition is a separate audience. Language does not identify the reader’s country.</p>
 
@@ -29,14 +39,18 @@
     <section class="stats" aria-label="Selected sample statistics">
       <div><span>VIEWS IN FILTERED SAMPLE</span><strong id="totalViews">—</strong><small id="periodDates">—</small></div>
       <div><span>ARTICLES SHOWN</span><strong id="articleCount">—</strong><small id="sampleCount">—</small></div>
-      <div><span>RISING / FALLING</span><strong id="movementCount">—</strong><small>Among articles in this filter</small></div>
+      <div><span>RISING / FALLING</span><strong id="movementCount">—</strong><div class="movement-bar" id="movementBar" aria-hidden="true"><i class="up"></i><i class="flat"></i><i class="down"></i></div><small>Among articles in this filter</small></div>
       <div><span>LATEST DATA · UTC</span><strong id="dataDate">—</strong><small id="comparisonDates">—</small></div>
     </section>
 
     <section class="map-section" aria-label="Wikipedia article treemap">
       <div class="map-bar">
-        <div><span class="live-dot" aria-hidden="true"></span><strong id="mapTitle">WIKIPEDIA</strong><span class="map-subtitle"> / READER ATTENTION</span></div>
-        <div class="segments small" id="viewControl"><button type="button" data-view="map" aria-pressed="true">Map</button><button type="button" data-view="list" aria-pressed="false">List</button></div>
+        <div class="map-identity"><span class="live-dot" aria-hidden="true"></span><strong id="mapTitle">WIKIPEDIA</strong><span class="map-subtitle"> / READER ATTENTION</span></div>
+        <div class="map-actions">
+          <div class="segments small" id="viewControl"><button type="button" data-view="map" aria-pressed="true" aria-controls="mapStage listPanel">Map</button><button type="button" data-view="list" aria-pressed="false" aria-controls="mapStage listPanel">List</button></div>
+          <button type="button" class="share" id="shareView">Copy link</button>
+          <span id="shareStatus" class="share-status" role="status" aria-live="polite"></span>
+        </div>
       </div>
       <div class="map-stage" id="mapStage">
         <canvas id="wikiCanvas" tabindex="0" role="img" aria-label="Wikipedia article treemap" aria-describedby="mapHelp"></canvas>
@@ -44,15 +58,19 @@
         <div id="tooltip" class="tooltip" role="status" hidden></div>
       </div>
       <div id="listPanel" class="list-panel" hidden><table><caption class="sr-only">Articles matching the selected edition, period and filter</caption><thead><tr><th scope="col">Article</th><th scope="col">Pageviews</th><th scope="col">Change</th></tr></thead><tbody id="articleRows"></tbody></table></div>
-      <div class="legend-row"><div class="legend"><span>−100%</span><span class="legend-gradient" aria-hidden="true"></span><span>+100% or more</span><span class="legend-neutral">■ No comparable prior period</span></div><span>COLOR · change in pageviews</span></div>
-      <p id="mapHelp" class="map-help">Hover for details. Click to explore. Keyboard: focus the map, use arrow keys, then Enter. The List view provides every displayed article.</p>
+      <div class="legend-row">
+        <span class="legend-axis">SIZE · pageviews</span>
+        <div class="legend"><span>−100%</span><span class="legend-scale"><span class="legend-gradient" aria-hidden="true"></span><span class="legend-zero" aria-hidden="true">0%</span></span><span>+100% or more</span><span class="legend-neutral">■ No comparable prior period</span></div>
+        <span class="legend-axis">COLOR · change vs prior period</span>
+      </div>
+      <p id="mapHelp" class="map-help">Hover or tap for details. Click to explore. Keyboard: focus the map, use arrow keys, then Enter. The List view provides every displayed article.</p>
     </section>
 
     <section class="method" aria-label="How to read this map"><p><strong>A snapshot of Wikipedia attention.</strong> Articles come from a daily Top 1,000 sample, with the main page and non-article pages removed. Pageview histories determine every tile’s size and color. This is a selected sample, not all of Wikipedia.</p><p id="qualityNote">Missing observations are kept separate from real zeroes. A zero prior total has no finite percentage change.</p></section>
     <footer><span>TrendLab <span class="divider">/</span> Follow attention.</span><a href="https://doc.wikimedia.org/generated-data-platform/aqs/analytics-api/reference/page-views.html" target="_blank" rel="noopener noreferrer">About the source ↗</a></footer>
   </main>
 
-  <dialog id="articleDialog" aria-labelledby="articleTitle">
+  <dialog id="articleDialog" aria-labelledby="articleTitle" aria-describedby="articlePeriod">
     <div class="dialog-top"><span class="eyebrow" id="articleEdition">WIKIPEDIA ARTICLE</span><button class="close" id="closeDialog" type="button" aria-label="Close article details">×</button></div>
     <h2 id="articleTitle"></h2><p id="articlePeriod" class="muted"></p>
     <div class="detail-stats"><div><span>PAGEVIEWS</span><strong id="articleViews"></strong></div><div><span>PREVIOUS PERIOD</span><strong id="articlePrevious"></strong></div><div><span>CHANGE</span><strong id="articleChange"></strong></div></div>

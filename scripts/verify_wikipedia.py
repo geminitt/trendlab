@@ -39,18 +39,24 @@ def verify(directory, cache_path):
             chart = source(meta["chartSource"])
             validate_top(chart, meta["language"], end)
             top = {row["article"]: row for row in chart["items"][0]["articles"]}
-            pages, main_pages = {}, set()
+            pages, main_pages, normalized = {}, set(), {}
             for evidence in meta["metadataSources"]:
                 query = source(evidence)["query"]
                 pages.update({title_key(p["title"]): p for p in query["pages"]})
                 main_pages.add(title_key(query["general"]["mainpage"]))
+                normalized.update({title_key(p["from"]): title_key(p["to"])
+                                   for p in query.get("normalized", [])})
             seen = set()
             for article in data["articles"]:
                 title = article["title"]
                 assert title not in seen
                 seen.add(title)
                 assert title in top and article["discoveryRank"] == top[title]["rank"]
-                assert pages[title_key(title)]["ns"] == 0 and title_key(title) not in main_pages
+                key = title_key(title)
+                lookup = normalized.get(key, key)
+                assert lookup in pages, "Missing page metadata: " + title
+                page = pages[lookup]
+                assert page["ns"] == 0 and lookup not in main_pages
                 payload = source(article["source"])
                 validate_history(payload, meta["language"], title, start, end)
                 history = {datetime.strptime(p["timestamp"], "%Y%m%d00").date().isoformat(): p["views"]

@@ -5,7 +5,9 @@
   "main": "index.js",
   "scripts": {
     "test": "node scripts/run-tests.js",
-    "test:browser": "node scripts/check-wikipedia-browser.cjs"
+    "test:browser": "node scripts/check-wikipedia-browser.cjs",
+    "check:syntax": "node scripts/check-syntax.js",
+    "bench:draw": "node scripts/bench-wikipedia-draw.cjs"
   },
   "keywords": [],
   "author": "",

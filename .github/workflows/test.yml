@@ -23,11 +23,21 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: python -m unittest discover -s tests -v
-      - run: node --check web/js/app.js
-      - run: node --check web/js/treemap.js
-      - run: node --check web/js/wiki.js
-      - run: node --check web/js/wiki-metrics.js
-      - run: node --check bin/cli.js
+      - run: python -m compileall -q trendlab scripts tests
+      - run: npm run check:syntax
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Browser acceptance
+        run: |
+          python -m trendlab serve --port 8765 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:8765/ >/dev/null && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8765/ >/dev/null
+          npm run test:browser
 
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

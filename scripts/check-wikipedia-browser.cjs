@@ -67,6 +67,7 @@ async function check() {
     assert.ok(await page.locator('#articleRows button').count() > 0);
     await page.locator('#articleRows button').first().click();
     assert.equal(await page.locator('#articleDialog').isVisible(), true);
+    assert.equal(await page.locator('#articleDialog').getAttribute('aria-describedby'), 'articlePeriod');
     assert.match(await page.locator('#articleLink').getAttribute('href'), /^https:\/\/[a-z-]+\.wikipedia.org\/wiki\//);
     assert.equal(await page.locator('#historyRows tr').count(), 60);
     assert.ok(await page.locator('#historyChart svg polyline').count() > 0);
@@ -81,7 +82,101 @@ async function check() {
     assert.equal(await page.locator('#articleDialog').isVisible(), true);
     await page.click('#closeDialog');
 
+    // Changing controls writes shareable params, and a reload restores them.
+    const firstEdition = manifest.editions[0];
+    await page.selectOption('#languageSelect', firstEdition.language);
+    await page.waitForFunction(language => window.wikipediaMap?.data?.meta.language === language, firstEdition.language);
+    await page.click('button[data-days="7"]');
+    await page.selectOption('#trendSelect', 'falling');
+    await page.click('button[data-view="list"]');
+    const shared = new URL(page.url()).searchParams;
+    assert.equal(shared.get('period'), '7');
+    assert.equal(shared.get('show'), 'falling');
+    assert.equal(shared.get('view'), 'list');
+    assert.equal(shared.get('language'), firstEdition.language);
+    assert.equal(shared.has('article'), false);
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForFunction(language => window.wikipediaMap?.data?.meta.language === language, firstEdition.language);
+    const restored = await page.evaluate(() => ({
+      days: window.wikipediaMap.days,
+      trend: document.getElementById('trendSelect').value,
+      query: document.getElementById('searchInput').value,
+      view: window.wikipediaMap.view,
+      periodPressed: document.querySelector('button[data-days="7"]').getAttribute('aria-pressed'),
+      viewPressed: document.querySelector('button[data-view="list"]').getAttribute('aria-pressed'),
+      listVisible: !document.getElementById('listPanel').hidden
+    }));
+    assert.deepEqual(restored, { days: 7, trend: 'falling', query: '', view: 'list',
+      periodPressed: 'true', viewPressed: 'true', listVisible: true });
+    await page.click('button[data-view="map"]');
+    await page.click('button[data-days="1"]');
+    await page.selectOption('#trendSelect', 'all');
+
+    // A deep link opens the exported article in the requested list view.
+    const deepEdition = manifest.editions[0];
+    const deepData = JSON.parse(fs.readFileSync(path.join(dataDirectory, deepEdition.file)));
+    const falling = deepData.articles.find(article =>
+      article.windows['7']?.views > 0 && article.windows['7']?.delta < 0);
+    const deepArticle = falling || deepData.articles[0];
+    const deepTrend = falling ? 'falling' : 'all';
+    const deep = new URL(base);
+    deep.searchParams.set('language', deepEdition.language);
+    deep.searchParams.set('period', '7');
+    deep.searchParams.set('show', deepTrend);
+    deep.searchParams.set('view', 'list');
+    deep.searchParams.set('q', deepArticle.label);
+    deep.searchParams.set('article', deepArticle.title);
+    const deepPage = await browser.newPage({ viewport: { width: 1440, height: 1100 }, colorScheme: 'light' });
+    deepPage.setDefaultTimeout(12000);
+    deepPage.on('pageerror', error => failures.push(error.message));
+    try {
+      await deepPage.goto(deep.toString(), { waitUntil: 'networkidle' });
+      await deepPage.waitForFunction(() => window.wikipediaMap?.data);
+      await deepPage.waitForFunction(() => document.getElementById('articleDialog').open);
+      const deepState = await deepPage.evaluate(() => ({
+        language: window.wikipediaMap.data.meta.language,
+        days: window.wikipediaMap.days,
+        trend: document.getElementById('trendSelect').value,
+        query: document.getElementById('searchInput').value,
+        view: window.wikipediaMap.view,
+        listVisible: !document.getElementById('listPanel').hidden,
+        mapHidden: document.getElementById('mapStage').hidden,
+        dialog: document.getElementById('articleDialog').open,
+        title: document.getElementById('articleTitle').textContent
+      }));
+      assert.equal(deepState.language, deepEdition.language);
+      assert.equal(deepState.days, 7);
+      assert.equal(deepState.trend, deepTrend);
+      assert.equal(deepState.query, deepArticle.label);
+      assert.equal(deepState.view, 'list');
+      assert.equal(deepState.listVisible, true);
+      assert.equal(deepState.mapHidden, true);
+      assert.equal(deepState.dialog, true);
+      assert.equal(deepState.title, deepArticle.label);
+      assert.ok(await deepPage.locator('#articleRows button').count() > 0,
+        'The deep-linked article survives the requested filter');
+      assert.equal(new URL(deepPage.url()).searchParams.get('article'), deepArticle.title);
+    } finally {
+      await deepPage.close();
+    }
+
     fs.mkdirSync(path.join(root, 'logs'), { recursive: true });
+    // The share button copies the current deep link; the OS clipboard stays untouched.
+    await page.evaluate(() => {
+      window.__copiedLink = null;
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: async text => { window.__copiedLink = text; } }
+      });
+    });
+    await page.click('#shareView');
+    await page.waitForFunction(() => document.getElementById('shareStatus').textContent === 'Link copied');
+    assert.equal(await page.evaluate(() => window.__copiedLink === location.href), true);
+    assert.match(await page.evaluate(() => window.__copiedLink), /language=/);
+    assert.equal(await page.locator('#shareView').isEnabled(), true);
+    await page.waitForFunction(() => document.getElementById('shareStatus').textContent === '',
+      null, { timeout: 5000 });
+
     await page.screenshot({ path: path.join(root, 'logs/wikipedia-desktop.png'), fullPage: true });
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.screenshot({ path: path.join(root, 'logs/wikipedia-dark.png'), fullPage: true });
@@ -106,7 +201,8 @@ async function check() {
     console.log(JSON.stringify({ status: 'passed', editions: manifest.editions.map(e => e.language),
       editionPeriodChecks: checks, checks: ['pageview totals', 'exact area ratios', 'edition switching',
         'periods', 'search', 'empty state', 'trend filters', 'list', 'inspector', 'keyboard',
-        'history', 'light/dark', 'mobile overflow', 'failed edition isolation'], pageErrors: failures }, null, 2));
+        'history', 'shareable URL state', 'deep link state', 'share link', 'dialog description',
+        'light/dark', 'mobile overflow', 'failed edition isolation'], pageErrors: failures }, null, 2));
   } catch (error) {
     if (page) {
       console.error('Browser failure context:', JSON.stringify({
